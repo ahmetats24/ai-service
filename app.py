@@ -1,71 +1,45 @@
-import os
-from typing import Dict
-
+import json
 import gradio as gr
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 from textblob import TextBlob
 from deep_translator import GoogleTranslator
 
-
-def analyze(text: str) -> Dict[str, object]:
-    if not text or not text.strip():
-        return {"label": "neutral", "score": 0.0}
-
-    # Translate TR -> EN and compute sentiment using TextBlob (polarity in [-1,1])
+def sentiment_analysis(text: str) -> str:
+    """
+    Türkçe metni İngilizce'ye çevirip, İngilizce metin üzerinden duygu analizi yapar.
+    """
     try:
-        eng_text = GoogleTranslator(source="tr", target="en").translate(text)
+        eng_text = GoogleTranslator(source='tr', target='en').translate(text)
     except Exception as e:
-        return {"label": "error", "score": 0.0, "error": f"translation_failed: {e}"}
+        return json.dumps({"hata": f"Çeviri hatası: {str(e)}"})
 
     blob = TextBlob(eng_text)
-    polarity = float(blob.sentiment.polarity)
+    sentiment = blob.sentiment
 
-    if polarity > 0:
-        label = "positive"
-    elif polarity < 0:
-        label = "negative"
+    # Değerleri Türkçeleştir
+    if sentiment.polarity > 0:
+        assessment = "pozitif"
+    elif sentiment.polarity < 0:
+        assessment = "negatif"
     else:
-        label = "neutral"
+        assessment = "nötr"
 
-    # map polarity [-1,1] -> [0,1] magnitude
-    score = abs(polarity)
-    return {"label": label, "score": round(score, 4)}
+    sonuc = {
+        "duygu_puani": round(sentiment.polarity, 2),  # -1 (negatif) ile 1 (pozitif) arası
+        "öznelik": round(sentiment.subjectivity, 2),   # 0 (nesnel) ile 1 (öznel) arası
+        "degerlendirme": assessment
+    }
 
+    return json.dumps(sonuc, ensure_ascii=False)
 
+# Create the Gradio interface
 demo = gr.Interface(
-    fn=analyze,
-    inputs=gr.Textbox(label="Message"),
-    outputs=[gr.JSON(label="Sentiment")],
+    fn=sentiment_analysis,
+    inputs=gr.Textbox(placeholder="Türkçe metin girin..."),
+    outputs=gr.Textbox(),
     title="Türkçe Metin Duygu Analizi",
-    description="Google Translate (tr->en) + TextBlob polarity ile duygu analizi.",
+    description="Türkçe metinlerde duygu analizi. MCP ile Cursor, VSCode gibi ortamlarda kullanılabilir."
 )
 
-
-# FastAPI app to provide a simple REST endpoint for programmatic calls
-api = FastAPI(title="AI Sentiment API")
-api.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
-
-class AnalyzeRequest(BaseModel):
-    text: str
-
-
-@api.post("/analyze")
-def analyze_endpoint(req: AnalyzeRequest):
-    return analyze(req.text)
-
-
+# Launch the interface and MCP server
 if __name__ == "__main__":
-    # Mount Gradio into FastAPI when running locally; in Spaces, set SDK to Gradio and it will serve the demo UI
-    try:
-        import uvicorn
-        from fastapi.middleware.wsgi import WSGIMiddleware
-        # Mount gradio to /ui
-        api.mount("/", demo.app)
-        uvicorn.run(api, host="0.0.0.0", port=int(os.environ.get("PORT", 7860)))
-    except Exception:
-        demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
-
-
+    demo.launch(mcp_server=True)

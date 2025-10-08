@@ -1,7 +1,4 @@
-gradio==4.44.0
-fastapi==0.114.0
-uvicorn==0.30.6
-textblob==0.18.0.post0
-deep-translator==1.11.4
-numpy
+gradio
+textblob
+deep-translator 
 
